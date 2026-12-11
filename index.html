@@ -1,0 +1,340 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mein Training</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 20px;
+  font-family: Arial, sans-serif;
+  background: #f3f6fb;
+  color: #17243a;
+}
+.container {
+  max-width: 520px;
+  margin: 20px auto;
+  background: white;
+  padding: 25px;
+  border-radius: 20px;
+  box-shadow: 0 5px 25px #00000012;
+}
+h1 { color: #1769d2; text-align: center; }
+h2 { margin-bottom: 8px; }
+.exercise {
+  padding: 13px;
+  margin: 10px 0;
+  background: #f0f5fc;
+  border-radius: 12px;
+}
+.small { color: #64748b; font-size: 14px; }
+button {
+  border: none;
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: #1769d2;
+  color: white;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 12px;
+  width: 100%;
+}
+button.secondary { background: #64748b; }
+button:disabled { opacity: .5; }
+.hidden { display: none; }
+.progress {
+  height: 9px;
+  background: #e5eaf2;
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 18px 0;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #1769d2;
+  transition: width .3s;
+}
+.timer {
+  font-size: 64px;
+  font-weight: bold;
+  text-align: center;
+  color: #1769d2;
+  margin: 18px 0;
+  font-variant-numeric: tabular-nums;
+}
+.next-card {
+  background: #edf5ff;
+  border: 2px solid #c8defb;
+  border-radius: 15px;
+  padding: 17px;
+  margin-top: 20px;
+}
+.next-card h2 { color: #1769d2; }
+.info-line { margin: 9px 0; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>Mein Training</h1>
+
+  <div id="home">
+    <p class="small">Dein Trainingsplan</p>
+    <div id="exerciseList"></div>
+    <button onclick="startWorkout()">Training starten</button>
+  </div>
+
+  <div id="training" class="hidden">
+    <p class="small" id="progressText"></p>
+    <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+
+    <h2 id="exerciseName"></h2>
+    <p id="exerciseDetails"></p>
+    <p class="small" id="equipmentText"></p>
+
+    <button onclick="completeSet()">Satz abgeschlossen</button>
+  </div>
+
+  <div id="rest" class="hidden">
+    <h2 id="restTitle" style="text-align:center"></h2>
+    <div class="timer" id="timer">01:30</div>
+
+    <div class="next-card">
+      <p class="small">ALS NÄCHSTES</p>
+      <h2 id="nextName"></h2>
+      <p id="nextDetails"></p>
+      <div class="info-line"><strong>Benötigtes Gerät:</strong></div>
+      <div id="nextEquipment"></div>
+    </div>
+
+    <button class="secondary" onclick="skipRest()">Pause überspringen</button>
+  </div>
+
+  <div id="finished" class="hidden">
+    <h2 style="text-align:center">Training geschafft! 🎉</h2>
+    <p style="text-align:center">Du hast alle Übungen abgeschlossen.</p>
+    <button onclick="location.reload()">Zurück zum Anfang</button>
+  </div>
+</div>
+
+<script>
+const exercises = [
+  {
+    name: "Pike Push-ups",
+    sets: 3, reps: "3 Wiederholungen",
+    equipment: "Parallettes",
+    weight: ""
+  },
+  {
+    name: "Klimmzüge",
+    sets: 3, reps: "5–6 Wiederholungen",
+    equipment: "Klimmzugstange",
+    weight: ""
+  },
+  {
+    name: "Liegestütze",
+    sets: 3, reps: "12–15 Wiederholungen",
+    equipment: "Matte",
+    weight: ""
+  },
+  {
+    name: "Vereinfachte Dips",
+    sets: 3, reps: "6–8 Wiederholungen",
+    equipment: "Ringe",
+    weight: ""
+  },
+  {
+    name: "Seitheben",
+    sets: 2, reps: "ca. 10 Wiederholungen",
+    equipment: "Kurzhanteln",
+    weight: "1,25 kg pro Seite"
+  },
+  {
+    name: "Bizepscurls",
+    sets: 2, reps: "ca. 10 Wiederholungen",
+    equipment: "Kurzhanteln",
+    weight: "3,25 kg pro Seite"
+  },
+  {
+    name: "Trizepscurls",
+    sets: 2, reps: "ca. 10 Wiederholungen",
+    equipment: "Kurzhantel",
+    weight: "1,5 kg pro Seite"
+  }
+];
+
+let exerciseIndex = 0;
+let currentSet = 1;
+let completedSets = 0;
+let totalSets = exercises.reduce((sum, ex) => sum + ex.sets, 0);
+let interval = null;
+let seconds = 0;
+let restType = "";
+let audioContext = null;
+
+const $ = id => document.getElementById(id);
+
+function show(element) {
+  $("home").classList.add("hidden");
+  $("training").classList.add("hidden");
+  $("rest").classList.add("hidden");
+  $("finished").classList.add("hidden");
+  $(element).classList.remove("hidden");
+}
+
+function renderExerciseList() {
+  $("exerciseList").innerHTML = exercises.map(ex => `
+    <div class="exercise">
+      <strong>${ex.name}</strong><br>
+      ${ex.sets} Sätze × ${ex.reps}<br>
+      <span class="small">${ex.equipment}${ex.weight ? " · " + ex.weight : ""}</span>
+    </div>
+  `).join("");
+}
+
+function startWorkout() {
+  audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  audioContext.resume();
+  exerciseIndex = 0;
+  currentSet = 1;
+  completedSets = 0;
+  show("training");
+  showExercise();
+}
+
+function showExercise() {
+  const ex = exercises[exerciseIndex];
+  $("exerciseName").textContent = ex.name;
+  $("exerciseDetails").textContent =
+    `Satz ${currentSet} von ${ex.sets} · ${ex.reps}`;
+  $("equipmentText").textContent =
+    `Gerät: ${ex.equipment}${ex.weight ? " · " + ex.weight : ""}`;
+
+  $("progressText").textContent =
+    `Übung ${exerciseIndex + 1} von ${exercises.length}`;
+  $("progressFill").style.width =
+    `${completedSets / totalSets * 100}%`;
+
+  show("training");
+}
+
+function completeSet() {
+  completedSets++;
+
+  const ex = exercises[exerciseIndex];
+
+  if (currentSet < ex.sets) {
+    startRest(90, "Satzpause");
+  } else if (exerciseIndex < exercises.length - 1) {
+    startRest(150, "Übungspause");
+  } else {
+    finishWorkout();
+  }
+}
+
+function startRest(duration, type) {
+  clearInterval(interval);
+  restType = type;
+  seconds = duration;
+
+  $("restTitle").textContent = type;
+  showNextExercise();
+  updateTimer();
+  show("rest");
+
+  interval = setInterval(() => {
+    seconds--;
+
+    if (seconds > 0 && seconds <= 3) {
+      playTone(650, 0.12);
+    }
+
+    updateTimer();
+
+    if (seconds <= 0) {
+      clearInterval(interval);
+      playTone(1050, 0.45);
+      setTimeout(finishRest, 500);
+    }
+  }, 1000);
+}
+
+function showNextExercise() {
+  let nextExercise;
+  let nextSet;
+
+  if (restType === "Satzpause") {
+    nextExercise = exercises[exerciseIndex];
+    nextSet = currentSet + 1;
+  } else {
+    nextExercise = exercises[exerciseIndex + 1];
+    nextSet = 1;
+  }
+
+  $("nextName").textContent = nextExercise.name;
+  $("nextDetails").textContent =
+    `Satz ${nextSet} von ${nextExercise.sets} · ${nextExercise.reps}`;
+
+  $("nextEquipment").innerHTML =
+    `<strong>${nextExercise.equipment}</strong>` +
+    (nextExercise.weight
+      ? `<br><span>${nextExercise.weight}</span>`
+      : "");
+}
+
+function updateTimer() {
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+
+  $("timer").textContent =
+    `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+function playTone(frequency, duration) {
+  if (!audioContext) return;
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.value = frequency;
+  gain.gain.value = 0.15;
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start();
+  oscillator.stop(audioContext.currentTime + duration);
+}
+
+function finishRest() {
+  if (restType === "Satzpause") {
+    currentSet++;
+  } else {
+    exerciseIndex++;
+    currentSet = 1;
+  }
+
+  showExercise();
+}
+
+function skipRest() {
+  clearInterval(interval);
+  finishRest();
+}
+
+function finishWorkout() {
+  clearInterval(interval);
+  $("progressFill").style.width = "100%";
+  show("finished");
+}
+
+renderExerciseList();
+</script>
+</body>
+</html>
